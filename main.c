@@ -1,3 +1,4 @@
+#include <time.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -50,13 +51,48 @@ static void hamming__helper_encode(unsigned char nibble, unsigned char *byte) {
 }
 
 static void hamming__helper_decode(unsigned char byte, unsigned char *nibble) {
+    unsigned char r[HAMMING_N] = {0};
+    for (size_t i = 0; i < HAMMING_N; i++) {
+        r[i] = (byte >> (HAMMING_N - i)) & 1;
+    }
+
+    unsigned char s[HAMMING_N - HAMMING_K] = {0};
+    for (size_t i = 0; i < HAMMING_N - HAMMING_K; i++) {
+        unsigned char sum = 0;
+        for (size_t j = 0; j < HAMMING_N; j++) {
+            sum += H[i][j] * r[j];
+        }
+        s[i] = (sum % 2) & 1;
+    }
+
+    size_t syndrome = 0;
+    for (size_t i = 0; i < HAMMING_N - HAMMING_K; i++) {
+        syndrome = syndrome | (s[i] << (HAMMING_N - HAMMING_K - i - 1));
+    }
+
+    if (syndrome == 0) {
+        *nibble = (byte >> 4) & 0b00001111;
+        return;
+    }
+
+    size_t index = 0;
+    for (size_t i = 0; i < HAMMING_N; i++) {
+        int matching = 1;
+        for (size_t j = 0; j < HAMMING_N - HAMMING_K; j++) {
+            if (s[j] != H[j][i]) {
+                matching = 0;
+                break;
+            }
+        }
+
+        if (matching == 1) {
+            index = i;
+            break;
+        }
+    }
+
+    byte = byte ^ (1 << (HAMMING_N - index));
     *nibble = (byte >> 4) & 0b00001111;
-    // unsigned char parity_bits = byte & 0b00001111;
-    //TODO: actually check for errors
-    // Step1: calculate the parity bits
-    // Step2: check if the parity bits match
-    // Step3: if they don't match, correct the error
-    // Step4: return the decoded nibble
 }
 
 static void hamming_encode(const unsigned char *message, size_t message_length,
@@ -103,7 +139,14 @@ static void hamming_decode(const unsigned char *message, size_t message_length,
     }
 }
 
+static void add_1bit_err(unsigned char *byte) {
+    size_t index = rand() % HAMMING_N;
+    (*byte) = (*byte) ^ (1 << (HAMMING_N - index));
+}
+
 int main() {
+    srand(time(NULL));
+
     unsigned char *message = (unsigned char *)"Hello, World";
     size_t message_length = 12;
 
@@ -111,10 +154,12 @@ int main() {
     size_t output_length = 0;
     hamming_encode(message, message_length, &output, &output_length);
     printf("Encoded message, new length: %zu\n", output_length);
+
+    // Insert dummy error
     for (size_t i = 0; i < output_length; i++) {
-        printf("message byte ");
-        printf_binary(output[i]);
-        printf("\n");
+        if ((double)rand() / RAND_MAX >= 0.5) {
+            add_1bit_err(&output[i]);
+        }
     }
 
     unsigned char *original = NULL;
